@@ -9,14 +9,18 @@ import { EmitEventPayload } from './IEvent';
 
 export function registerEventHandlers(socket: Socket): void {
   // Automatically join socket to its application space "app:<appId>" and user space "user:<appId>:<userId>"
+  // unless client token grants explicitly forbid subscribing (canSubscribe === false).
   const appId = socket.data.applicationId as string | undefined;
   const userId = socket.data.userId as string | undefined;
+  const canSubscribe = socket.data.grants?.canSubscribe !== false;
 
-  if (appId) {
-    socket.join(`app:${appId}`);
-  }
-  if (appId && userId) {
-    socket.join(`user:${appId}:${userId}`);
+  if (canSubscribe) {
+    if (appId) {
+      socket.join(`app:${appId}`);
+    }
+    if (appId && userId) {
+      socket.join(`user:${appId}:${userId}`);
+    }
   }
 
   // Handle generic custom event emitting

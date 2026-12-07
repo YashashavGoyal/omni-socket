@@ -10,7 +10,30 @@ import { presenceService } from './handlers/presence/presence.service';
 import { connectionRegistry } from './connection/connection-registry';
 import { redisService } from '../services/redis/redis.service';
 
+import { rateLimiterService } from '../middleware';
+
 export let io: SocketIOServer;
+
+/**
+ * Disconnects all active sockets belonging to a tenant application (e.g. on key rotation, disable, or deletion).
+ */
+export function disconnectAppSockets(applicationId: string, reason = 'Application credentials invalidated'): void {
+  if (!io) return;
+  const socketIds = connectionRegistry.getSocketsByApp(applicationId);
+  for (const socketId of socketIds) {
+    const targetSocket = io.sockets.sockets.get(socketId);
+    if (targetSocket) {
+      targetSocket.emit('server:shutdown', {
+        status: 'revoked',
+        message: reason,
+        timestamp: new Date().toISOString(),
+      });
+      targetSocket.disconnect(true);
+    } else {
+      connectionRegistry.unregister(socketId);
+    }
+  }
+}
 
 export function setupSocketIO(fastifyServer: FastifyInstance): SocketIOServer {
   io = new SocketIOServer(fastifyServer.server, {
@@ -31,11 +54,12 @@ export function setupSocketIO(fastifyServer: FastifyInstance): SocketIOServer {
   io.use(authenticateHandshake);
 
   io.on('connection', (socket) => {
-    const appId = socket.data.applicationId;
-    const userId = socket.data.userId || 'anonymous';
+    const appId = socket.data.applicationId as string | undefined;
+    const userId = socket.data.userId as string | undefined;
+    const presenceEnabled = socket.data.features?.presence !== false;
 
     fastifyServer.log.info(
-      `[Socket.IO] Authenticated client connected: ${socket.id} | App: ${appId} | User: ${userId}`
+      `[Socket.IO] Authenticated client connected: ${socket.id} | App: ${appId} | User: ${userId || 'anonymous'}`
     );
 
     // Register module event handlers
@@ -45,8 +69,9 @@ export function setupSocketIO(fastifyServer: FastifyInstance): SocketIOServer {
 
     socket.on('disconnect', (reason) => {
       connectionRegistry.unregister(socket.id);
+      rateLimiterService.clearSocket(socket.id);
 
-      if (appId && userId) {
+      if (appId && userId && presenceEnabled) {
         presenceService.onUserDisconnect(appId, userId);
       }
 

@@ -9,6 +9,32 @@ interface RateLimitWindow {
 
 export class RateLimiterService {
   private windows = new Map<string, RateLimitWindow>();
+  private cleanupTimer: NodeJS.Timeout | null = null;
+  private checkCounter = 0;
+
+  constructor() {
+    this.cleanupTimer = setInterval(() => {
+      this.cleanupExpiredWindows();
+    }, 60_000);
+    this.cleanupTimer.unref();
+  }
+
+  /**
+   * Stops the periodic cleanup timer (used during graceful shutdown).
+   */
+  public stopCleanupTimer(): void {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+  }
+
+  /**
+   * Immediately removes a disconnected socket's rate-limit entry to prevent memory growth.
+   */
+  public clearSocket(socketId: string): void {
+    this.windows.delete(`socket:${socketId}`);
+  }
 
   /**
    * Asserts rate limit for a given key (e.g. socket.id or applicationId).
@@ -22,6 +48,11 @@ export class RateLimiterService {
     windowMs: number = config.RATE_LIMIT_SOCKET_WINDOW_MS
   ): void {
     const now = Date.now();
+    this.checkCounter += 1;
+    if (this.checkCounter % 1000 === 0 && this.windows.size > 1000) {
+      this.cleanupExpiredWindows();
+    }
+
     const windowData = this.windows.get(key);
 
     if (!windowData || now > windowData.resetAt) {

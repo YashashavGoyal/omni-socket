@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { applications } from '../../../db/schema';
 import { ApplicationRecord, IApplicationRepository } from '../IApplication';
-import { InternalServerError, ERROR_MESSAGES } from '../../../shared/errors';
+import { ConflictError, InternalServerError, ERROR_MESSAGES } from '../../../shared/errors';
 
 export class DrizzleApplicationRepository implements IApplicationRepository {
   public async findById(id: string): Promise<ApplicationRecord | null> {
@@ -75,18 +75,25 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
       updatedAt: now,
     };
 
-    const [inserted] = await db.insert(applications).values(newRecord).returning();
+    try {
+      const [inserted] = await db.insert(applications).values(newRecord).returning();
 
-    return {
-      id: inserted.id,
-      applicationId: inserted.applicationId,
-      name: inserted.name,
-      apiKeyHash: inserted.apiKeyHash,
-      enabled: inserted.enabled,
-      features: inserted.features,
-      createdAt: inserted.createdAt,
-      updatedAt: inserted.updatedAt,
-    };
+      return {
+        id: inserted.id,
+        applicationId: inserted.applicationId,
+        name: inserted.name,
+        apiKeyHash: inserted.apiKeyHash,
+        enabled: inserted.enabled,
+        features: inserted.features,
+        createdAt: inserted.createdAt,
+        updatedAt: inserted.updatedAt,
+      };
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new ConflictError(`Application slug '${appData.applicationId}' already exists`);
+      }
+      throw err;
+    }
   }
 
   public async listApps(): Promise<ApplicationRecord[]> {
@@ -135,24 +142,31 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
       setPayload.features = { ...existing.features, ...updates.features };
     }
 
-    const [updatedRow] = await db
-      .update(applications)
-      .set(setPayload)
-      .where(eq(applications.id, id))
-      .returning();
+    try {
+      const [updatedRow] = await db
+        .update(applications)
+        .set(setPayload)
+        .where(eq(applications.id, id))
+        .returning();
 
-    if (!updatedRow) return null;
+      if (!updatedRow) return null;
 
-    return {
-      id: updatedRow.id,
-      applicationId: updatedRow.applicationId,
-      name: updatedRow.name,
-      apiKeyHash: updatedRow.apiKeyHash,
-      enabled: updatedRow.enabled,
-      features: updatedRow.features,
-      createdAt: updatedRow.createdAt,
-      updatedAt: updatedRow.updatedAt,
-    };
+      return {
+        id: updatedRow.id,
+        applicationId: updatedRow.applicationId,
+        name: updatedRow.name,
+        apiKeyHash: updatedRow.apiKeyHash,
+        enabled: updatedRow.enabled,
+        features: updatedRow.features,
+        createdAt: updatedRow.createdAt,
+        updatedAt: updatedRow.updatedAt,
+      };
+    } catch (err: any) {
+      if (err?.code === '23505') {
+        throw new ConflictError(`Application slug '${updates.applicationId}' is already taken`);
+      }
+      throw err;
+    }
   }
 
   public async rotateApiKey(id: string, newApiKeyHash: string): Promise<boolean> {
@@ -160,15 +174,16 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
       throw new InternalServerError(ERROR_MESSAGES.DATABASE_NOT_CONNECTED);
     }
 
-    await db
+    const rows = await db
       .update(applications)
       .set({
         apiKeyHash: newApiKeyHash,
         updatedAt: new Date(),
       })
-      .where(eq(applications.id, id));
+      .where(eq(applications.id, id))
+      .returning({ id: applications.id });
 
-    return true;
+    return rows.length > 0;
   }
 
   public async deleteApp(id: string): Promise<boolean> {
@@ -176,8 +191,12 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
       throw new InternalServerError(ERROR_MESSAGES.DATABASE_NOT_CONNECTED);
     }
 
-    await db.delete(applications).where(eq(applications.id, id));
-    return true;
+    const rows = await db
+      .delete(applications)
+      .where(eq(applications.id, id))
+      .returning({ id: applications.id });
+
+    return rows.length > 0;
   }
 
   public getScopedRoomKey(applicationId: string, roomId: string): string {

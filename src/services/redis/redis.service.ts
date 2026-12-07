@@ -31,10 +31,31 @@ export class RedisService {
       connectTimeout: 5000,
     };
 
+    const attachClientLifecycleHandlers = (name: string, client: Redis): void => {
+      client.on('error', (err) => {
+        console.error(`❌ [Redis ${name} Error]:`, err.message || err);
+      });
+      client.on('ready', () => {
+        if (this.pubClient?.status === 'ready' && this.subClient?.status === 'ready' && this.dataClient?.status === 'ready') {
+          this.isConnected = true;
+        }
+      });
+      client.on('close', () => {
+        this.isConnected = false;
+      });
+      client.on('end', () => {
+        this.isConnected = false;
+      });
+    };
+
     try {
       this.pubClient = new Redis(config.REDIS_URL, redisOptions);
       this.subClient = new Redis(config.REDIS_URL, redisOptions);
       this.dataClient = new Redis(config.REDIS_URL, redisOptions);
+
+      attachClientLifecycleHandlers('pubClient', this.pubClient);
+      attachClientLifecycleHandlers('subClient', this.subClient);
+      attachClientLifecycleHandlers('dataClient', this.dataClient);
 
       // Verify connections with PING probe
       await Promise.all([
@@ -93,6 +114,7 @@ export class RedisService {
       const latencyMs = Date.now() - start;
       return { status: 'healthy', latencyMs };
     } catch {
+      this.isConnected = false;
       return { status: 'unhealthy' };
     }
   }

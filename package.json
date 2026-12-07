@@ -5,7 +5,7 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc",
     "sdk-build": "tsc -p tsconfig.sdk.json",
     "type-check": "tsc --noEmit",
     "start": "node dist/index.js",

@@ -2,7 +2,11 @@ import { ConnectionContext } from './IConnection';
 
 export class ConnectionRegistry {
   private connectionsBySocketId = new Map<string, ConnectionContext>();
-  private socketsByUserId = new Map<string, Set<string>>();
+  private socketsByAppUser = new Map<string, Set<string>>();
+
+  private getAppUserKey(applicationId: string, userId: string): string {
+    return `${applicationId}:${userId}`;
+  }
 
   /**
    * Registers an active connection session.
@@ -10,11 +14,12 @@ export class ConnectionRegistry {
   public register(context: ConnectionContext): void {
     this.connectionsBySocketId.set(context.socketId, context);
 
-    if (context.userId) {
-      if (!this.socketsByUserId.has(context.userId)) {
-        this.socketsByUserId.set(context.userId, new Set());
+    if (context.applicationId && context.userId) {
+      const key = this.getAppUserKey(context.applicationId, context.userId);
+      if (!this.socketsByAppUser.has(key)) {
+        this.socketsByAppUser.set(key, new Set());
       }
-      this.socketsByUserId.get(context.userId)!.add(context.socketId);
+      this.socketsByAppUser.get(key)!.add(context.socketId);
     }
   }
 
@@ -27,11 +32,14 @@ export class ConnectionRegistry {
 
     this.connectionsBySocketId.delete(socketId);
 
-    if (context.userId && this.socketsByUserId.has(context.userId)) {
-      const userSockets = this.socketsByUserId.get(context.userId)!;
-      userSockets.delete(socketId);
-      if (userSockets.size === 0) {
-        this.socketsByUserId.delete(context.userId);
+    if (context.applicationId && context.userId) {
+      const key = this.getAppUserKey(context.applicationId, context.userId);
+      const userSockets = this.socketsByAppUser.get(key);
+      if (userSockets) {
+        userSockets.delete(socketId);
+        if (userSockets.size === 0) {
+          this.socketsByAppUser.delete(key);
+        }
       }
     }
 
@@ -46,11 +54,40 @@ export class ConnectionRegistry {
   }
 
   /**
-   * Get all active socket IDs for a given user.
+   * Get all active socket IDs for a given user scoped to a tenant application.
    */
-  public getSocketsByUserId(userId: string): string[] {
-    const sockets = this.socketsByUserId.get(userId);
+  public getSocketsByAppAndUser(applicationId: string, userId: string): string[] {
+    const sockets = this.socketsByAppUser.get(this.getAppUserKey(applicationId, userId));
     return sockets ? Array.from(sockets) : [];
+  }
+
+  /**
+   * Get all active socket IDs for a given user (optionally scoped by applicationId).
+   */
+  public getSocketsByUserId(userId: string, applicationId?: string): string[] {
+    if (applicationId) {
+      return this.getSocketsByAppAndUser(applicationId, userId);
+    }
+    const matched: string[] = [];
+    for (const ctx of this.connectionsBySocketId.values()) {
+      if (ctx.userId === userId) {
+        matched.push(ctx.socketId);
+      }
+    }
+    return matched;
+  }
+
+  /**
+   * Get all active socket IDs belonging to a tenant application.
+   */
+  public getSocketsByApp(applicationId: string): string[] {
+    const matched: string[] = [];
+    for (const ctx of this.connectionsBySocketId.values()) {
+      if (ctx.applicationId === applicationId) {
+        matched.push(ctx.socketId);
+      }
+    }
+    return matched;
   }
 
   /**
@@ -61,17 +98,17 @@ export class ConnectionRegistry {
   }
 
   /**
-   * Get total number of unique active users.
+   * Get total number of unique active tenant-scoped users.
    */
   public getActiveUserCount(): number {
-    return this.socketsByUserId.size;
+    return this.socketsByAppUser.size;
   }
 
   /**
    * Health check verifying internal connection registry state.
    */
   public isHealthy(): boolean {
-    return this.connectionsBySocketId !== undefined && this.socketsByUserId !== undefined;
+    return this.connectionsBySocketId !== undefined && this.socketsByAppUser !== undefined;
   }
 }
 

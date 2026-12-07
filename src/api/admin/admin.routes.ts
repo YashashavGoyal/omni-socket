@@ -43,8 +43,10 @@ export function registerAdminRoutes(server: FastifyInstance): void {
   );
 
   // 2. Serve OmniSocket Master Admin UI at configured obscure path
-  server.get(config.ADMIN_PANEL_PATH, async (request: FastifyRequest, reply: FastifyReply) => {
-    const html = getAdminHtml();
-    return reply.header('Content-Type', 'text/html; charset=utf-8').send(html);
-  });
+  if (config.ADMIN_PANEL_PATH) {
+    server.get(config.ADMIN_PANEL_PATH, async (request: FastifyRequest, reply: FastifyReply) => {
+      const html = getAdminHtml();
+      return reply.header('Content-Type', 'text/html; charset=utf-8').send(html);
+    });
+  }
 }

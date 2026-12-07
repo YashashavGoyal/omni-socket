@@ -30,22 +30,22 @@ const server = Fastify({
 // Attach central Fastify error handler middleware
 server.setErrorHandler(fastifyErrorHandler);
 
-// Register operational readiness health, tenant REST management, admin dashboard & docs routes
-registerHealthRoutes(server);
-registerDocsRoutes(server);
-registerTenantRoutes(server);
-registerAdminRoutes(server);
-registerAuthRoutes(server);
-
 const start = async () => {
   try {
-    // 1. Initialize Redis connections if enabled (fails fast on error)
+    // 1. Register operational readiness health, tenant REST management, admin dashboard & docs routes
+    await registerHealthRoutes(server);
+    await registerDocsRoutes(server);
+    registerTenantRoutes(server);
+    registerAdminRoutes(server);
+    registerAuthRoutes(server);
+
+    // 2. Initialize Redis connections if enabled (fails fast on error)
     await redisService.initRedis();
 
-    // 2. Attach Socket.IO transport layer & Redis adapter
+    // 3. Attach Socket.IO transport layer & Redis adapter
     const io = setupSocketIO(server);
 
-    // 3. Attach OS signal graceful shutdown handler
+    // 4. Attach OS signal graceful shutdown handler
     registerGracefulShutdown(server, io);
 
     await server.listen({ port: config.PORT, host: config.HOST });

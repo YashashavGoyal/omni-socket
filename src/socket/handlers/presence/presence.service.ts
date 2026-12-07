@@ -8,6 +8,14 @@ import { redisService } from '../../../services/redis/redis.service';
 export class PresenceService {
   private presenceMap = new Map<string, PresenceRecord>();
   private readonly PRESENCE_TTL_SECONDS = 60;
+  private cleanupTimer: NodeJS.Timeout | null = null;
+
+  public stopCleanupTimer(): void {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+  }
 
   private getPresenceKey(applicationId: string, userId: string): string {
     return `${applicationId}:${userId}`;
@@ -30,7 +38,7 @@ export class PresenceService {
    */
   public onUserConnect(applicationId: string, userId: string): PresenceRecord {
     const key = this.getPresenceKey(applicationId, userId);
-    const activeSockets = connectionRegistry.getSocketsByUserId(userId).length;
+    const activeSockets = connectionRegistry.getSocketsByAppAndUser(applicationId, userId).length;
     const now = new Date();
 
     const existing = this.presenceMap.get(key);
@@ -54,7 +62,7 @@ export class PresenceService {
    */
   public onUserDisconnect(applicationId: string, userId: string): { isFullyOffline: boolean; record: PresenceRecord } {
     const key = this.getPresenceKey(applicationId, userId);
-    const activeSockets = connectionRegistry.getSocketsByUserId(userId).length;
+    const activeSockets = connectionRegistry.getSocketsByAppAndUser(applicationId, userId).length;
     const now = new Date();
 
     const existing = this.presenceMap.get(key);
@@ -70,7 +78,12 @@ export class PresenceService {
       updatedAt: now,
     };
 
-    this.presenceMap.set(key, record);
+    if (isFullyOffline) {
+      // Sync offline state to Redis (with TTL) and evict from local RAM to prevent churn memory leaks
+      this.presenceMap.delete(key);
+    } else {
+      this.presenceMap.set(key, record);
+    }
     this.syncToRedis(record);
     return { isFullyOffline, record };
   }
@@ -80,6 +93,8 @@ export class PresenceService {
    * Only broadcasts to a room if `payload.roomId` is explicitly provided.
    */
   public updateStatus(socket: Socket, payload: PresenceUpdatePayload): PresenceRecord {
+    authorizationService.assertCanPublish(socket);
+
     if (!payload || !payload.status) {
       throw new ValidationError('Invalid presence update: status is required');
     }
@@ -97,7 +112,7 @@ export class PresenceService {
     }
 
     const key = this.getPresenceKey(appId, userId);
-    const activeSockets = connectionRegistry.getSocketsByUserId(userId).length;
+    const activeSockets = connectionRegistry.getSocketsByAppAndUser(appId, userId).length;
     const now = new Date();
 
     const record: PresenceRecord = {
