@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { count, eq } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { applications } from '../../../db/schema';
 import { ApplicationRecord, IApplicationRepository, PaginatedAppsResult } from '../IApplication';
@@ -99,7 +99,10 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
   public async listApps(): Promise<ApplicationRecord[]> {
     if (!db) return [];
 
-    const rows = await db.select().from(applications);
+    const rows = await db
+      .select()
+      .from(applications)
+      .orderBy(asc(applications.createdAt), asc(applications.id));
 
     return rows.map((row) => ({
       id: row.id,
@@ -121,7 +124,12 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
     const offset = (page - 1) * limit;
     const [countRows, rows] = await Promise.all([
       db.select({ total: count() }).from(applications),
-      db.select().from(applications).limit(limit).offset(offset),
+      db
+        .select()
+        .from(applications)
+        .orderBy(asc(applications.createdAt), asc(applications.id))
+        .limit(limit)
+        .offset(offset),
     ]);
 
     const total = Number(countRows[0]?.total ?? 0);
