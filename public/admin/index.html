@@ -589,6 +589,21 @@
           </tbody>
         </table>
       </div>
+
+      <div id="paginationBar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; gap: 1rem; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 0.75rem; color: var(--text-muted); font-size: 0.85rem;">
+          <span id="paginationInfo">Page 1 of 1 (0 total)</span>
+          <select id="pageSizeSelect" class="input-field" style="width: auto; margin: 0; padding: 0.35rem 0.65rem; font-size: 0.8rem;">
+            <option value="25">25 / page</option>
+            <option value="50" selected>50 / page</option>
+            <option value="100">100 / page</option>
+          </select>
+        </div>
+        <div style="display: flex; gap: 0.5rem;">
+          <button id="prevPageBtn" class="btn btn-secondary" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;" disabled>← Prev</button>
+          <button id="nextPageBtn" class="btn btn-secondary" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;" disabled>Next →</button>
+        </div>
+      </div>
     </div>
 
     <!-- Tab 2: Health & Memory -->
@@ -698,11 +713,14 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
     (function() {
       var adminKey = sessionStorage.getItem('omni_admin_key') || '';
       var cachedApps = [];
+      var currentPage = 1;
+      var totalPages = 1;
+      var pageSize = 50;
 
       document.addEventListener('DOMContentLoaded', function() {
         // Event Listeners
         document.getElementById('authBtn').addEventListener('click', authenticateAdmin);
-        document.getElementById('refreshBtn').addEventListener('click', fetchDashboardData);
+        document.getElementById('refreshBtn').addEventListener('click', function() { fetchDashboardData(currentPage); });
         document.getElementById('logoutBtn').addEventListener('click', logoutAdmin);
         document.getElementById('openCreateBtn').addEventListener('click', openCreateModal);
         document.getElementById('cancelCreateBtn').addEventListener('click', closeCreateModal);
@@ -710,6 +728,16 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
         document.getElementById('cancelEditBtn').addEventListener('click', closeEditModal);
         document.getElementById('submitEditBtn').addEventListener('click', submitEditApp);
         document.getElementById('closeKeyBtn').addEventListener('click', closeKeyModal);
+        document.getElementById('prevPageBtn').addEventListener('click', function() {
+          if (currentPage > 1) fetchDashboardData(currentPage - 1);
+        });
+        document.getElementById('nextPageBtn').addEventListener('click', function() {
+          if (currentPage < totalPages) fetchDashboardData(currentPage + 1);
+        });
+        document.getElementById('pageSizeSelect').addEventListener('change', function(e) {
+          pageSize = Number(e.target.value) || 50;
+          fetchDashboardData(1);
+        });
 
         // Enter key for password box
         document.getElementById('masterKeyInput').addEventListener('keyup', function(e) {
@@ -756,11 +784,15 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
       function logoutAdmin() {
         sessionStorage.removeItem('omni_admin_key');
         adminKey = '';
+        currentPage = 1;
         document.getElementById('authOverlay').style.display = 'flex';
       }
 
-      function fetchDashboardData() {
-        fetch('/api/v1/admin/stats', {
+      function fetchDashboardData(targetPage) {
+        if (typeof targetPage === 'number' && targetPage >= 1) {
+          currentPage = targetPage;
+        }
+        fetch('/api/v1/admin/stats?page=' + currentPage + '&limit=' + pageSize, {
           headers: { 'X-Admin-Key': adminKey }
         })
         .then(function(res) {
@@ -771,10 +803,25 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           }
           document.getElementById('authOverlay').style.display = 'none';
           document.getElementById('authError').style.display = 'none';
-          return res.json();
+          return parseApiResponse(res).then(function(parsed) {
+            return parsed.ok ? parsed.data : null;
+          });
         })
         .then(function(data) {
           if (!data) return;
+          var pagination = data.pagination || {
+            page: currentPage,
+            limit: pageSize,
+            total: (data.summary && data.summary.totalApplications) || 0,
+            totalPages: 1
+          };
+
+          if (currentPage > pagination.totalPages && pagination.totalPages >= 1) {
+            return fetchDashboardData(pagination.totalPages);
+          }
+
+          currentPage = pagination.page;
+          totalPages = pagination.totalPages;
           cachedApps = data.applications || [];
           document.getElementById('metricActiveSockets').textContent = data.summary.activeSockets;
           document.getElementById('metricTotalRooms').textContent = data.summary.totalRooms;
@@ -782,11 +829,23 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           document.getElementById('metricUptime').textContent = formatUptime(data.summary.uptimeSeconds);
 
           renderTenantTable(cachedApps);
+          renderPaginationControls(pagination);
           renderHealthDetails(data.readiness, data.memory);
         })
         .catch(function(err) {
           console.error('Failed to fetch stats:', err);
         });
+      }
+
+      function renderPaginationControls(pagination) {
+        var infoEl = document.getElementById('paginationInfo');
+        var prevBtn = document.getElementById('prevPageBtn');
+        var nextBtn = document.getElementById('nextPageBtn');
+        if (infoEl) {
+          infoEl.textContent = 'Page ' + pagination.page + ' of ' + pagination.totalPages + ' (' + pagination.total + ' total)';
+        }
+        if (prevBtn) prevBtn.disabled = pagination.page <= 1;
+        if (nextBtn) nextBtn.disabled = pagination.page >= pagination.totalPages;
       }
 
       function renderTenantTable(apps) {

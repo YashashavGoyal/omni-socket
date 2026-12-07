@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import vm from 'vm';
 import Fastify, { FastifyInstance } from 'fastify';
 import { config } from '../src/config/env';
 import {
@@ -231,6 +234,139 @@ describe('QA Audit Regression Suite', () => {
         rateLimiterService.checkRateLimitAsync('socket:redis_test', 30, 10000)
       ).rejects.toThrow(TooManyRequestsError);
       expect(evalMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('Admin UI Pagination Controls', () => {
+    it('serves pagination controls and navigates pages against /api/v1/admin/stats', async () => {
+      const htmlPath = path.join(process.cwd(), 'public', 'admin', 'index.html');
+      const html = fs.readFileSync(htmlPath, 'utf-8');
+      expect(html).toContain('prevPageBtn');
+      expect(html).toContain('nextPageBtn');
+      expect(html).toContain('pageSizeSelect');
+      expect(html).toContain('paginationInfo');
+
+      const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+      expect(scriptMatch).toBeTruthy();
+      const scriptSource = scriptMatch![1];
+
+      // Register enough apps so pageSize=25 spans 2 pages (26+ apps total)
+      const createdIds: string[] = [];
+      for (let i = 0; i < 25; i++) {
+        const res = await applicationService.registerApp({ name: `UI Page App ${i}` });
+        createdIds.push(res.record.id);
+      }
+
+      try {
+        const elements = new Map<string, any>();
+        const makeEl = (id: string) => {
+          const listeners: Record<string, Function[]> = {};
+          const el: any = {
+            id,
+            value: id === 'pageSizeSelect' ? '25' : '',
+            textContent: '',
+            innerHTML: '',
+            disabled: false,
+            checked: true,
+            style: {},
+            previousElementSibling: { style: {} },
+            classList: { add: () => {}, remove: () => {} },
+            addEventListener: (ev: string, fn: Function) => {
+              listeners[ev] = listeners[ev] || [];
+              listeners[ev].push(fn);
+            },
+            trigger: (ev: string, eventObj: any = {}) => {
+              (listeners[ev] || []).forEach((fn) => fn(eventObj));
+            },
+          };
+          elements.set(id, el);
+          return el;
+        };
+
+        const ids = [
+          'authBtn', 'refreshBtn', 'logoutBtn', 'openCreateBtn', 'cancelCreateBtn',
+          'submitCreateBtn', 'cancelEditBtn', 'submitEditBtn', 'closeKeyBtn',
+          'prevPageBtn', 'nextPageBtn', 'pageSizeSelect', 'paginationInfo',
+          'masterKeyInput', 'tenantTableBody', 'authOverlay', 'authError',
+          'metricActiveSockets', 'metricTotalRooms', 'metricTotalApps', 'metricUptime',
+          'adminVersionBadge', 'headerStatus', 'subsystemsContainer', 'memoryContainer',
+        ];
+        ids.forEach(makeEl);
+
+        const docListeners: Record<string, Function[]> = {};
+        const fetchUrls: string[] = [];
+
+        const sandbox: any = {
+          console,
+          sessionStorage: {
+            getItem: (k: string) => (k === 'omni_admin_key' ? config.ADMIN_API_KEY : null),
+            setItem: () => {},
+            removeItem: () => {},
+          },
+          document: {
+            getElementById: (id: string) => elements.get(id) || makeEl(id),
+            querySelectorAll: () => [],
+            addEventListener: (ev: string, fn: Function) => {
+              docListeners[ev] = docListeners[ev] || [];
+              docListeners[ev].push(fn);
+            },
+          },
+          fetch: async (url: string, init?: any) => {
+            fetchUrls.push(url);
+            const res = await server.inject({
+              method: (init?.method || 'GET') as any,
+              url,
+              headers: init?.headers,
+            });
+            return {
+              ok: res.statusCode >= 200 && res.statusCode < 300,
+              status: res.statusCode,
+              text: async () => res.body,
+              json: async () => JSON.parse(res.body),
+            };
+          },
+          alert: () => {},
+          confirm: () => true,
+        };
+
+        vm.runInNewContext(scriptSource, sandbox);
+        (docListeners['DOMContentLoaded'] || []).forEach((fn) => fn());
+        await new Promise((r) => setTimeout(r, 30));
+
+        // Initial load fetches page=1&limit=50 (1 page for 27 total apps)
+        expect(fetchUrls[0]).toBe('/api/v1/admin/stats?page=1&limit=50');
+
+        // Switch pageSize to 25 -> fetches page=1&limit=25 across 2 pages
+        elements.get('pageSizeSelect').value = '25';
+        elements.get('pageSizeSelect').trigger('change', { target: elements.get('pageSizeSelect') });
+        await new Promise((r) => setTimeout(r, 30));
+
+        expect(fetchUrls[1]).toBe('/api/v1/admin/stats?page=1&limit=25');
+        expect(elements.get('paginationInfo').textContent).toMatch(/^Page 1 of 2 \(\d+ total\)$/);
+        expect(elements.get('prevPageBtn').disabled).toBe(true);
+        expect(elements.get('nextPageBtn').disabled).toBe(false);
+
+        // Click Next -> fetches page=2&limit=25
+        elements.get('nextPageBtn').trigger('click');
+        await new Promise((r) => setTimeout(r, 30));
+
+        expect(fetchUrls[2]).toBe('/api/v1/admin/stats?page=2&limit=25');
+        expect(elements.get('paginationInfo').textContent).toMatch(/^Page 2 of 2 \(\d+ total\)$/);
+        expect(elements.get('prevPageBtn').disabled).toBe(false);
+        expect(elements.get('nextPageBtn').disabled).toBe(true);
+
+        // Click Prev -> fetches page=1&limit=25
+        elements.get('prevPageBtn').trigger('click');
+        await new Promise((r) => setTimeout(r, 30));
+
+        expect(fetchUrls[3]).toBe('/api/v1/admin/stats?page=1&limit=25');
+        expect(elements.get('prevPageBtn').disabled).toBe(true);
+        expect(elements.get('nextPageBtn').disabled).toBe(false);
+      } finally {
+        for (const id of createdIds) {
+          await applicationService.deleteApp(id);
+        }
+      }
     });
   });
 });
