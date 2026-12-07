@@ -2,10 +2,10 @@ name: OmniSocket Continuous Integration
 
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [ main, master ]
-  # pull_request:
-  #   branches: [ main, master ]
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
 
 jobs:
   type-check-and-build:
@@ -30,6 +30,9 @@ jobs:
 
       - name: Production Build Check
         run: npm run build
+
+      - name: SDK Build Check
+        run: npm run sdk-build
 
   test:
     name: Automated Vitest Suite

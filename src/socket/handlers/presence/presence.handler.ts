@@ -7,17 +7,18 @@ import { AckResponseFormatter, AckCallback } from '../../../shared/responses/ack
 import { PresenceUpdatePayload } from './IPresence';
 
 export function registerPresenceHandlers(socket: Socket): void {
-  const appId = socket.data.applicationId as string;
-  const userId = socket.data.userId as string;
+  const appId = socket.data.applicationId as string | undefined;
+  const userId = socket.data.userId as string | undefined;
+  const presenceEnabled = socket.data.features?.presence !== false;
 
-  if (appId && userId) {
+  if (appId && userId && presenceEnabled) {
     presenceService.onUserConnect(appId, userId);
   }
 
   // Handle manual status update (e.g. user toggles to 'busy' or 'away')
   socket.on('presence:update', async (rawPayload: PresenceUpdatePayload, ack?: AckCallback) => {
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'presence');
 
       const payload = securitySanitizer.sanitize(rawPayload);
@@ -39,10 +40,12 @@ export function registerPresenceHandlers(socket: Socket): void {
     }
   });
 
-  // Handle heartbeat ping
-  socket.on('presence:ping', async (ack?: AckCallback) => {
+  // Handle heartbeat ping (supports both emit('presence:ping', cb) and emit('presence:ping', {}, cb))
+  socket.on('presence:ping', async (...args: unknown[]) => {
+    const maybeAck = args[args.length - 1];
+    const ack = typeof maybeAck === 'function' ? (maybeAck as AckCallback) : undefined;
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'presence');
 
       const updatedPresence = presenceService.recordHeartbeat(socket);

@@ -1,6 +1,8 @@
 import { FastifyInstance } from 'fastify';
 import { healthService } from './health.service';
 import { HTTP_STATUS_CODE } from '../../shared/errors';
+import { adminAuthMiddleware } from '../../middleware';
+import { config } from '../../config/env';
 
 export async function registerHealthRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/health/live', async (_request, reply) => {
@@ -15,7 +17,11 @@ export async function registerHealthRoutes(fastify: FastifyInstance): Promise<vo
     return reply.status(statusCode).send(readiness);
   });
 
-  fastify.get('/health/metrics', async (_request, reply) => {
-    return reply.status(HTTP_STATUS_CODE.OK).send(healthService.getMetrics());
-  });
+  fastify.get(
+    '/health/metrics',
+    config.NODE_ENV === 'production' ? { preHandler: [adminAuthMiddleware] } : {},
+    async (_request, reply) => {
+      return reply.status(HTTP_STATUS_CODE.OK).send(healthService.getMetrics());
+    }
+  );
 }

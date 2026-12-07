@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { io as ClientSocket, Socket as ClientSocketType } from 'socket.io-client';
 import { setupSocketIO } from '../src/socket';
-import { connectionRegistry } from '../src/modules/connection/connection-registry';
+import { connectionRegistry } from '../src/socket/connection/connection-registry';
 
 const PORT = 4099;
 const TOTAL_CLIENTS = 100;
@@ -33,7 +33,7 @@ async function runLoadSimulation() {
     return new Promise<void>((resolve, reject) => {
       const userId = `user_${index + 1}`;
       const socket = ClientSocket(SERVER_URL, {
-        auth: { applicationId: 'ourtime', apiKey: 'ourtime_secret_key_v1', userId },
+        auth: { type: 'server', applicationId: 'ourtime', apiKey: 'ourtime_secret_key_v1', userId },
         transports: ['websocket'],
       });
 
@@ -70,20 +70,22 @@ async function runLoadSimulation() {
 
   const broadcastPromises = clients.map((socket, index) => {
     const roomId = `room_${(index % ROOM_COUNT) + 1}`;
-    let sentCount = 0;
 
     return new Promise<void>((resolve) => {
-      const interval = setInterval(() => {
-        const sendTime = Date.now();
-        socket.emit('room:broadcast', { roomId, event: 'test:ping', data: { timestamp: sendTime } });
-        latencies.push(Date.now() - sendTime);
-
-        sentCount++;
+      let sentCount = 0;
+      const sendNext = () => {
         if (sentCount >= MESSAGES_PER_CLIENT) {
-          clearInterval(interval);
           resolve();
+          return;
         }
-      }, 10);
+        sentCount++;
+        const sendTime = Date.now();
+        socket.emit('room:broadcast', { roomId, event: 'test:ping', data: { timestamp: sendTime } }, () => {
+          latencies.push(Date.now() - sendTime);
+          setTimeout(sendNext, 10);
+        });
+      };
+      sendNext();
     });
   });
 

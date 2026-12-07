@@ -112,13 +112,11 @@ Server microservices authenticate using their tenant master credentials. \`type:
 ---
 
 ### Authentication Error Responses
-If authentication fails during the Socket.IO handshake, the server emits a \`connect_error\` event and closes the socket:
-\`\`\`json
-{
-  "status": "error",
-  "code": "UNAUTHORIZED",
-  "message": "<Error Message>"
-}
+If authentication fails during the Socket.IO handshake, the server emits a \`connect_error\` event with an \`Error\` whose \`message\` contains the rejection reason and closes the socket:
+\`\`\`ts
+socket.on("connect_error", (err) => {
+  console.error(err.message);
+});
 \`\`\`
 
 Standard error messages:
@@ -144,12 +142,15 @@ Emit \`room:join\` to join a specific tenant-scoped room.
 // Client Emit
 socket.emit("room:join", { "roomId": "call-101" });
 
-// Server Response ACK / Event "room:joined"
+// Server ACK Response
 {
   "status": "success",
-  "event": "room:joined",
-  "roomId": "call-101",
-  "scopedRoomKey": "ourtime:call-101"
+  "data": {
+    "event": "room:joined",
+    "roomId": "call-101",
+    "scopedRoomKey": "ourtime:call-101"
+  },
+  "timestamp": "2026-08-18T01:00:00.000Z"
 }
 \`\`\`
 
@@ -212,8 +213,11 @@ socket.emit("presence:ping");
 // ACK Response
 {
   "status": "success",
-  "event": "presence:pong",
-  "lastSeenAt": "2026-08-18T01:00:05.000Z"
+  "data": {
+    "event": "presence:pong",
+    "lastSeenAt": "2026-08-18T01:00:05.000Z"
+  },
+  "timestamp": "2026-08-18T01:00:05.000Z"
 }
 \`\`\`
 `,
@@ -235,7 +239,7 @@ socket.emit("event:emit", {
   "targetType": "room",
   "targetId": "call-101",
   "eventName": "chat:message",
-  "data": { "text": "Hello team!" }
+  "payload": { "text": "Hello team!" }
 });
 \`\`\`
 `,

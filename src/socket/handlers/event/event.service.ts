@@ -1,25 +1,51 @@
 import { Socket } from 'socket.io';
 import { authorizationService } from '../../../services/auth/authorization.service';
 import { connectionRegistry } from '../../connection/connection-registry';
-import { ValidationError } from '../../../shared/errors';
+import { ForbiddenError, ValidationError, ERROR_MESSAGES } from '../../../shared/errors';
+import { ClientTokenGrants } from '../../../services/auth/IAuth';
 import { EmitEventPayload, RoutedEventMessage } from './IEvent';
 
 export class EventService {
+  /**
+   * Ensures room-restricted tokens cannot bypass allowedRooms via user or application broadcasts.
+   */
+  private assertUnrestrictedTargetAccess(socket: Socket, targetType: string): void {
+    const grants = socket.data.grants as ClientTokenGrants | undefined;
+    if (grants && Array.isArray(grants.allowedRooms) && !grants.allowedRooms.includes('*')) {
+      throw new ForbiddenError(
+        `Forbidden: Token grants with restricted allowedRooms do not permit '${targetType}' broadcasts`
+      );
+    }
+  }
+
   /**
    * Routes a generic custom event to room, user, socket, or application target.
    */
   public emitEvent(socket: Socket, payload: EmitEventPayload): void {
     authorizationService.assertCanPublish(socket);
 
-    if (!payload || !payload.targetType || !payload.targetId || !payload.eventName) {
+    if (
+      !payload ||
+      typeof payload.targetType !== 'string' ||
+      typeof payload.targetId !== 'string' ||
+      typeof payload.eventName !== 'string'
+    ) {
+      throw new ValidationError('Invalid emit payload: targetType, targetId, and eventName must be non-empty strings');
+    }
+
+    const targetId = payload.targetId.trim();
+    const eventName = payload.eventName.trim();
+    if (!targetId || !eventName) {
       throw new ValidationError('Invalid emit payload: targetType, targetId, and eventName are required');
     }
+
+    authorizationService.assertAllowedEventName(eventName);
 
     const senderAppId = socket.data.applicationId as string;
     const senderUserId = socket.data.userId as string | undefined;
 
     const eventMessage: RoutedEventMessage = {
-      event: payload.eventName,
+      event: eventName,
       payload: payload.payload,
       sender: {
         socketId: socket.id,
@@ -31,38 +57,47 @@ export class EventService {
 
     switch (payload.targetType) {
       case 'room': {
-        const scopedRoomKey = authorizationService.assertRoomAccess(socket, payload.targetId);
+        const scopedRoomKey = authorizationService.assertRoomAccess(socket, targetId);
         if (payload.includeSelf) {
-          socket.nsp.to(scopedRoomKey).emit(payload.eventName, eventMessage);
+          socket.nsp.to(scopedRoomKey).emit(eventName, eventMessage);
         } else {
-          socket.to(scopedRoomKey).emit(payload.eventName, eventMessage);
+          socket.to(scopedRoomKey).emit(eventName, eventMessage);
         }
         break;
       }
 
       case 'user': {
+        this.assertUnrestrictedTargetAccess(socket, 'user');
         // Broadcast to scoped user room across all cluster instances
-        const userRoomKey = `user:${senderAppId}:${payload.targetId}`;
+        const userRoomKey = `user:${senderAppId}:${targetId}`;
         if (payload.includeSelf) {
-          socket.nsp.to(userRoomKey).emit(payload.eventName, eventMessage);
+          socket.nsp.to(userRoomKey).emit(eventName, eventMessage);
         } else {
-          socket.to(userRoomKey).emit(payload.eventName, eventMessage);
+          socket.to(userRoomKey).emit(eventName, eventMessage);
         }
         break;
       }
 
       case 'socket': {
-        socket.nsp.to(payload.targetId).emit(payload.eventName, eventMessage);
+        const targetContext = connectionRegistry.getBySocketId(targetId);
+        if (!targetContext || targetContext.applicationId !== senderAppId) {
+          throw new ForbiddenError(ERROR_MESSAGES.FORBIDDEN_RESOURCE, {
+            clientApplicationId: senderAppId,
+            targetSocketId: targetId,
+          });
+        }
+        socket.nsp.to(targetId).emit(eventName, eventMessage);
         break;
       }
 
       case 'application': {
+        this.assertUnrestrictedTargetAccess(socket, 'application');
         // Broadcast across the entire tenant application space
         const appRoomKey = `app:${senderAppId}`;
         if (payload.includeSelf) {
-          socket.nsp.to(appRoomKey).emit(payload.eventName, eventMessage);
+          socket.nsp.to(appRoomKey).emit(eventName, eventMessage);
         } else {
-          socket.to(appRoomKey).emit(payload.eventName, eventMessage);
+          socket.to(appRoomKey).emit(eventName, eventMessage);
         }
         break;
       }

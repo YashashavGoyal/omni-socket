@@ -1,6 +1,5 @@
 import { Socket } from 'socket.io';
 import { applicationService } from '../../services/application/application.service';
-import { applicationRepository } from '../../services/application/application.repository';
 import { tokenService } from '../../services/auth/token.service';
 import { connectionRegistry } from '../connection/connection-registry';
 import { UnauthorizedError, ERROR_MESSAGES } from '../../shared/errors';
@@ -14,6 +13,13 @@ export async function authenticateHandshake(
   const startTime = performance.now();
   const correlationId = auditLogger.generateCorrelationId();
   socket.data.correlationId = correlationId;
+
+  let disconnectedDuringHandshake = false;
+  const onDisconnect = () => {
+    disconnectedDuringHandshake = true;
+  };
+  socket.once('disconnect', onDisconnect);
+  socket.conn?.once('close', onDisconnect);
 
   try {
     const auth = (socket.handshake.auth || {}) as AuthHandshakePayload;
@@ -60,9 +66,12 @@ export async function authenticateHandshake(
         return next(new UnauthorizedError(err?.message || ERROR_MESSAGES.INVALID_OR_EXPIRED_TOKEN));
       }
 
-      // Verify tenant app is valid and enabled
-      const app = await applicationRepository.findByApplicationId(payload.appId);
-      if (!app || !app.enabled) {
+      // Verify tenant app is valid and enabled (via applicationService cache)
+      const app = await applicationService.findEnabledAppBySlug(payload.appId);
+      if (disconnectedDuringHandshake) {
+        return next(new UnauthorizedError('Connection closed during authentication handshake'));
+      }
+      if (!app) {
         auditLogger.log({
           correlationId,
           applicationId: payload.appId,
@@ -82,6 +91,7 @@ export async function authenticateHandshake(
       socket.data.userId = payload.sub;
       socket.data.grants = payload.grants;
       socket.data.metadata = payload.metadata;
+      socket.data.features = app.features;
       socket.data.authenticatedAt = new Date();
 
       connectionRegistry.register({
@@ -124,6 +134,9 @@ export async function authenticateHandshake(
         auth.applicationId,
         auth.apiKey
       );
+      if (disconnectedDuringHandshake) {
+        return next(new UnauthorizedError('Connection closed during authentication handshake'));
+      }
       if (!isValid) {
         auditLogger.log({
           correlationId,
@@ -138,10 +151,16 @@ export async function authenticateHandshake(
         return next(new UnauthorizedError(ERROR_MESSAGES.INVALID_CREDENTIALS));
       }
 
+      const app = await applicationService.findEnabledAppBySlug(auth.applicationId);
+      if (disconnectedDuringHandshake) {
+        return next(new UnauthorizedError('Connection closed during authentication handshake'));
+      }
+
       // Attach server authenticated context to socket.data
       socket.data.role = CONNECTION_TYPE.SERVER;
       socket.data.applicationId = auth.applicationId;
       socket.data.userId = auth.userId;
+      socket.data.features = app?.features;
       socket.data.authenticatedAt = new Date();
 
       connectionRegistry.register({
@@ -173,5 +192,8 @@ export async function authenticateHandshake(
       details: { reason: 'Internal error' },
     });
     return next(new UnauthorizedError('Authentication failed: Internal server error'));
+  } finally {
+    socket.off('disconnect', onDisconnect);
+    socket.conn?.off('close', onDisconnect);
   }
 }

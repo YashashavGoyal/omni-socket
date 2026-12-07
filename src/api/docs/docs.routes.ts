@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { docsService } from './docs.service';
+import { NotFoundError } from '../../shared/errors';
 
 export async function registerDocsRoutes(server: FastifyInstance): Promise<void> {
   // Helper to determine if client wants raw Markdown
@@ -74,11 +75,7 @@ export async function registerDocsRoutes(server: FastifyInstance): Promise<void>
     const doc = docsService.getTopic(topic);
     if (!doc) {
       const available = [...docsService.getAllTopicIds(), 'all'].join(', ');
-      return reply.status(404).send({
-        status: 'error',
-        code: 'NOT_FOUND',
-        message: `Documentation topic '${topic}' not found. Available topics: ${available}.`,
-      });
+      throw new NotFoundError(`Documentation topic '${topic}' not found. Available topics: ${available}.`);
     }
 
     if (shouldReturnMarkdown(req)) {

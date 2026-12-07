@@ -14,7 +14,8 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - CORS_ORIGIN=${CORS_ORIGIN:-*}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-omni_dev_super_secret_key_12345}
-      - ADMIN_PANEL_PATH=${ADMIN_PANEL_PATH:-/admin-route}
+      - TOKEN_SIGNING_SECRET=${TOKEN_SIGNING_SECRET:-omni_dev_super_signing_secret_12345}
+      - ADMIN_PANEL_PATH=${ADMIN_PANEL_PATH:-/omni-portal-k}
       - DATABASE_URL=${DATABASE_URL}
       - REDIS_ENABLED=${REDIS_ENABLED:-false}
       - REDIS_URL=${REDIS_URL:-redis://redis:6379}

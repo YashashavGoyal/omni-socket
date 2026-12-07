@@ -28,6 +28,16 @@ export class SecuritySanitizer {
       return input.map((item) => this.sanitize(item, currentDepth + 1)) as unknown as T;
     }
 
+    // Preserve binary buffers and built-in value objects without mangling them into plain objects
+    if (
+      Buffer.isBuffer(input) ||
+      ArrayBuffer.isView(input) ||
+      input instanceof Date ||
+      input instanceof RegExp
+    ) {
+      return input;
+    }
+
     // 3. Handle Objects (Check prototype pollution & sanitize keys/values)
     if (typeof input === 'object') {
       const sanitizedObj: Record<string, unknown> = {};
@@ -56,11 +66,18 @@ export class SecuritySanitizer {
       throw new ValidationError(`String payload length exceeds maximum limit of ${MAX_STRING_LENGTH} characters`);
     }
 
-    return str
-      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '') // Strip ASCII control characters
-      .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '') // Strip <script> blocks
-      .replace(/<[^>]*>/g, '') // Strip remaining HTML tags
-      .replace(/javascript:/gi, ''); // Neutralize javascript: URIs
+    let cleaned = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ''); // Strip ASCII control characters
+    let prev: string;
+    do {
+      prev = cleaned;
+      cleaned = cleaned
+        .replace(/<script\b[\s\S]*?<\/script>/gi, '') // Strip <script> blocks
+        .replace(/<\/?[a-zA-Z!/?][^>]*>?/g, '') // Strip HTML tags (including unclosed tags) while preserving math '<'
+        .replace(/javascript:/gi, '') // Neutralize javascript: URIs
+        .replace(/vbscript:/gi, ''); // Neutralize vbscript: URIs
+    } while (cleaned !== prev);
+
+    return cleaned;
   }
 }
 

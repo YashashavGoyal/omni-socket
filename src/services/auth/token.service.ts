@@ -44,10 +44,10 @@ export class TokenService {
    * Mints an ephemeral client connection token (JWT format) signed with HMAC-SHA256.
    */
   public mintClientToken(input: MintClientTokenInput): MintClientTokenResult {
-    if (!input.applicationId || typeof input.applicationId !== 'string') {
+    if (!input.applicationId || typeof input.applicationId !== 'string' || !input.applicationId.trim()) {
       throw new ValidationError('Invalid applicationId: must be a non-empty string');
     }
-    if (!input.userId || typeof input.userId !== 'string') {
+    if (!input.userId || typeof input.userId !== 'string' || !input.userId.trim()) {
       throw new ValidationError('Invalid userId: must be a non-empty string');
     }
 

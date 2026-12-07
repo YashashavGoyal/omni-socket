@@ -8,6 +8,8 @@ export class RoomService {
    * Joins a socket to a tenant-isolated room.
    */
   public async joinRoom(socket: Socket, payload: JoinRoomPayload): Promise<string> {
+    authorizationService.assertCanSubscribe(socket);
+
     if (!payload || !payload.roomId || typeof payload.roomId !== 'string' || payload.roomId.trim() === '') {
       throw new ValidationError('Invalid roomId: Room ID must be a non-empty string');
     }
@@ -46,12 +48,15 @@ export class RoomService {
       throw new ValidationError('Invalid event: Event name must be a non-empty string');
     }
 
+    const eventName = payload.event.trim();
+    authorizationService.assertAllowedEventName(eventName);
+
     const scopedRoomKey = authorizationService.assertRoomAccess(socket, payload.roomId.trim());
 
     if (payload.includeSelf) {
-      socket.nsp.to(scopedRoomKey).emit(payload.event, payload.data);
+      socket.nsp.to(scopedRoomKey).emit(eventName, payload.data);
     } else {
-      socket.to(scopedRoomKey).emit(payload.event, payload.data);
+      socket.to(scopedRoomKey).emit(eventName, payload.data);
     }
 
     return scopedRoomKey;

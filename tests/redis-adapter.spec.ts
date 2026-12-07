@@ -28,10 +28,10 @@ describe('Redis Subsystem & Fail-Fast Vitest Suite', () => {
 
   it('should include redis subsystem in /health/ready probe response', async () => {
     const res = await fetch(`http://127.0.0.1:${PORT}/health/ready`);
-    const data = await res.json();
+    const data = (await res.json()) as { subsystems?: { redis?: string } };
     expect(res.status).toBe(200);
     expect(data.subsystems).toBeDefined();
-    expect(data.subsystems.redis).toBe('disabled');
+    expect(data.subsystems?.redis).toBe('disabled');
   });
 
   it('should throw validation error when REDIS_ENABLED is true but REDIS_URL is missing', () => {

@@ -589,6 +589,21 @@
           </tbody>
         </table>
       </div>
+
+      <div id="paginationBar" style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; gap: 1rem; flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 0.75rem; color: var(--text-muted); font-size: 0.85rem;">
+          <span id="paginationInfo">Page 1 of 1 (0 total)</span>
+          <select id="pageSizeSelect" class="input-field" style="width: auto; margin: 0; padding: 0.35rem 0.65rem; font-size: 0.8rem;">
+            <option value="25">25 / page</option>
+            <option value="50" selected>50 / page</option>
+            <option value="100">100 / page</option>
+          </select>
+        </div>
+        <div style="display: flex; gap: 0.5rem;">
+          <button id="prevPageBtn" class="btn btn-secondary" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;" disabled>← Prev</button>
+          <button id="nextPageBtn" class="btn btn-secondary" style="padding: 0.45rem 0.9rem; font-size: 0.8rem;" disabled>Next →</button>
+        </div>
+      </div>
     </div>
 
     <!-- Tab 2: Health & Memory -->
@@ -613,10 +628,11 @@
       <div class="section-header">
         <h3 class="section-title">TypeScript SDK Quickstart (OmniSocketClient)</h3>
       </div>
-      <pre style="background: rgba(0,0,0,0.5); padding: 1.25rem; border-radius: 10px; font-family: var(--font-mono); color: var(--accent-cyan); font-size: 0.85rem; overflow-x: auto;">import { OmniSocketClient } from './sdk/omni-client';
+      <pre style="background: rgba(0,0,0,0.5); padding: 1.25rem; border-radius: 10px; font-family: var(--font-mono); color: var(--accent-cyan); font-size: 0.85rem; overflow-x: auto;">import { OmniSocketClient, CONNECTION_TYPE } from './sdk/omni-client';
 
 const client = new OmniSocketClient({
-  url: 'http://localhost:3000',
+  url: 'http://localhost:4000',
+  type: CONNECTION_TYPE.SERVER,
   applicationId: 'YOUR_APP_SLUG',
   apiKey: 'YOUR_TENANT_API_KEY',
   userId: 'user_alice'
@@ -697,11 +713,14 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
     (function() {
       var adminKey = sessionStorage.getItem('omni_admin_key') || '';
       var cachedApps = [];
+      var currentPage = 1;
+      var totalPages = 1;
+      var pageSize = 50;
 
       document.addEventListener('DOMContentLoaded', function() {
         // Event Listeners
         document.getElementById('authBtn').addEventListener('click', authenticateAdmin);
-        document.getElementById('refreshBtn').addEventListener('click', fetchDashboardData);
+        document.getElementById('refreshBtn').addEventListener('click', function() { fetchDashboardData(currentPage); });
         document.getElementById('logoutBtn').addEventListener('click', logoutAdmin);
         document.getElementById('openCreateBtn').addEventListener('click', openCreateModal);
         document.getElementById('cancelCreateBtn').addEventListener('click', closeCreateModal);
@@ -709,6 +728,16 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
         document.getElementById('cancelEditBtn').addEventListener('click', closeEditModal);
         document.getElementById('submitEditBtn').addEventListener('click', submitEditApp);
         document.getElementById('closeKeyBtn').addEventListener('click', closeKeyModal);
+        document.getElementById('prevPageBtn').addEventListener('click', function() {
+          if (currentPage > 1) fetchDashboardData(currentPage - 1);
+        });
+        document.getElementById('nextPageBtn').addEventListener('click', function() {
+          if (currentPage < totalPages) fetchDashboardData(currentPage + 1);
+        });
+        document.getElementById('pageSizeSelect').addEventListener('change', function(e) {
+          pageSize = Number(e.target.value) || 50;
+          fetchDashboardData(1);
+        });
 
         // Enter key for password box
         document.getElementById('masterKeyInput').addEventListener('keyup', function(e) {
@@ -755,11 +784,15 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
       function logoutAdmin() {
         sessionStorage.removeItem('omni_admin_key');
         adminKey = '';
+        currentPage = 1;
         document.getElementById('authOverlay').style.display = 'flex';
       }
 
-      function fetchDashboardData() {
-        fetch('/api/v1/admin/stats', {
+      function fetchDashboardData(targetPage) {
+        if (typeof targetPage === 'number' && targetPage >= 1) {
+          currentPage = targetPage;
+        }
+        fetch('/api/v1/admin/stats?page=' + currentPage + '&limit=' + pageSize, {
           headers: { 'X-Admin-Key': adminKey }
         })
         .then(function(res) {
@@ -770,10 +803,25 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           }
           document.getElementById('authOverlay').style.display = 'none';
           document.getElementById('authError').style.display = 'none';
-          return res.json();
+          return parseApiResponse(res).then(function(parsed) {
+            return parsed.ok ? parsed.data : null;
+          });
         })
         .then(function(data) {
           if (!data) return;
+          var pagination = data.pagination || {
+            page: currentPage,
+            limit: pageSize,
+            total: (data.summary && data.summary.totalApplications) || 0,
+            totalPages: 1
+          };
+
+          if (currentPage > pagination.totalPages && pagination.totalPages >= 1) {
+            return fetchDashboardData(pagination.totalPages);
+          }
+
+          currentPage = pagination.page;
+          totalPages = pagination.totalPages;
           cachedApps = data.applications || [];
           document.getElementById('metricActiveSockets').textContent = data.summary.activeSockets;
           document.getElementById('metricTotalRooms').textContent = data.summary.totalRooms;
@@ -781,11 +829,23 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           document.getElementById('metricUptime').textContent = formatUptime(data.summary.uptimeSeconds);
 
           renderTenantTable(cachedApps);
+          renderPaginationControls(pagination);
           renderHealthDetails(data.readiness, data.memory);
         })
         .catch(function(err) {
           console.error('Failed to fetch stats:', err);
         });
+      }
+
+      function renderPaginationControls(pagination) {
+        var infoEl = document.getElementById('paginationInfo');
+        var prevBtn = document.getElementById('prevPageBtn');
+        var nextBtn = document.getElementById('nextPageBtn');
+        if (infoEl) {
+          infoEl.textContent = 'Page ' + pagination.page + ' of ' + pagination.totalPages + ' (' + pagination.total + ' total)';
+        }
+        if (prevBtn) prevBtn.disabled = pagination.page <= 1;
+        if (nextBtn) nextBtn.disabled = pagination.page >= pagination.totalPages;
       }
 
       function renderTenantTable(apps) {
@@ -824,11 +884,24 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           document.getElementById('adminVersionBadge').textContent = 'Admin ' + v;
         }
 
+        var headerStatusEl = document.getElementById('headerStatus');
+        if (headerStatusEl && readiness) {
+          var isReady = readiness.status === 'ready';
+          headerStatusEl.textContent = isReady ? 'Subsystems Healthy' : 'Subsystems Degraded';
+          var statusDot = headerStatusEl.previousElementSibling;
+          if (statusDot) {
+            statusDot.style.background = isReady ? 'var(--accent-green)' : 'var(--accent-red)';
+            statusDot.style.boxShadow = isReady ? '0 0 8px var(--accent-green)' : '0 0 8px var(--accent-red)';
+          }
+        }
+
         var subContainer = document.getElementById('subsystemsContainer');
-        subContainer.innerHTML = Object.keys(readiness.subsystems || {}).map(function(key) {
+        subContainer.innerHTML = Object.keys((readiness && readiness.subsystems) || {}).map(function(key) {
+          var state = readiness.subsystems[key];
+          var badgeClass = state === 'healthy' ? 'badge-success' : 'badge-disabled';
           return '<div style="display: flex; justify-content: space-between; padding: 0.5rem; background: rgba(0,0,0,0.3); border-radius: 8px;">' +
             '<span>' + escapeHtml(key) + '</span>' +
-            '<span class="badge badge-success">' + escapeHtml(readiness.subsystems[key]) + '</span>' +
+            '<span class="badge ' + badgeClass + '">' + escapeHtml(state) + '</span>' +
           '</div>';
         }).join('');
 
@@ -839,7 +912,26 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           '<div>RSS Memory: <strong>' + memory.rssMb + ' MB</strong></div>';
       }
 
-      function openCreateModal() { document.getElementById('createModal').classList.add('open'); }
+      function parseApiResponse(res) {
+        return res.text().then(function(text) {
+          var data = null;
+          try {
+            data = text ? JSON.parse(text) : {};
+          } catch (e) {
+            data = { message: 'Server returned HTTP ' + res.status + ' (non-JSON response)' };
+          }
+          return { ok: res.ok, status: res.status, data: data };
+        });
+      }
+
+      function openCreateModal() {
+        document.getElementById('newAppName').value = '';
+        document.getElementById('newAppSlug').value = '';
+        document.getElementById('featRooms').checked = true;
+        document.getElementById('featPresence').checked = true;
+        document.getElementById('featEvents').checked = true;
+        document.getElementById('createModal').classList.add('open');
+      }
       function closeCreateModal() { document.getElementById('createModal').classList.remove('open'); }
       function closeEditModal() { document.getElementById('editModal').classList.remove('open'); }
       function closeKeyModal() { document.getElementById('keyModal').classList.remove('open'); }
@@ -879,18 +971,19 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey },
           body: JSON.stringify(payload)
         })
-        .then(function(res) {
-          return res.json().then(function(data) { return { ok: res.ok, data: data }; });
-        })
+        .then(parseApiResponse)
         .then(function(result) {
-          closeCreateModal();
           if (result.ok) {
+            closeCreateModal();
             document.getElementById('keyDisplayBox').textContent = result.data.data.apiKey;
             document.getElementById('keyModal').classList.add('open');
             fetchDashboardData();
           } else {
-            alert(result.data.message || 'Failed to create application');
+            alert((result.data && result.data.message) || 'Failed to create application');
           }
+        })
+        .catch(function(err) {
+          alert('Request failed: ' + (err && err.message ? err.message : 'Network error'));
         });
       }
 
@@ -916,16 +1009,17 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey },
           body: JSON.stringify(payload)
         })
-        .then(function(res) {
-          return res.json().then(function(data) { return { ok: res.ok, data: data }; });
-        })
+        .then(parseApiResponse)
         .then(function(result) {
-          closeEditModal();
           if (result.ok) {
+            closeEditModal();
             fetchDashboardData();
           } else {
-            alert(result.data.message || 'Failed to update application');
+            alert((result.data && result.data.message) || 'Failed to update application');
           }
+        })
+        .catch(function(err) {
+          alert('Request failed: ' + (err && err.message ? err.message : 'Network error'));
         });
       }
 
@@ -936,17 +1030,18 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           method: 'POST',
           headers: { 'X-Admin-Key': adminKey }
         })
-        .then(function(res) {
-          return res.json().then(function(data) { return { ok: res.ok, data: data }; });
-        })
+        .then(parseApiResponse)
         .then(function(result) {
           if (result.ok) {
             document.getElementById('keyDisplayBox').textContent = result.data.data.newApiKey;
             document.getElementById('keyModal').classList.add('open');
             fetchDashboardData();
           } else {
-            alert(result.data.message || 'Failed to rotate key');
+            alert((result.data && result.data.message) || 'Failed to rotate key');
           }
+        })
+        .catch(function(err) {
+          alert('Request failed: ' + (err && err.message ? err.message : 'Network error'));
         });
       }
 
@@ -957,12 +1052,16 @@ await client.broadcastToRoom('conference-room-101', 'signal:webrtc_offer', { sdp
           method: 'DELETE',
           headers: { 'X-Admin-Key': adminKey }
         })
-        .then(function(res) {
-          if (res.ok) {
+        .then(parseApiResponse)
+        .then(function(result) {
+          if (result.ok) {
             fetchDashboardData();
           } else {
-            res.json().then(function(data) { alert(data.message || 'Failed to delete application'); });
+            alert((result.data && result.data.message) || 'Failed to delete application');
           }
+        })
+        .catch(function(err) {
+          alert('Request failed: ' + (err && err.message ? err.message : 'Network error'));
         });
       }
 

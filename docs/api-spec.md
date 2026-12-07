@@ -79,14 +79,12 @@ Server microservices authenticate using their tenant master credentials. Under O
 ---
 
 ### C. Handshake Rejection Errors
-If authentication fails during the Socket.IO handshake, the connection is immediately terminated with a `connect_error` event containing standard error envelopes:
+If authentication fails during the Socket.IO handshake, the connection is immediately terminated with a `connect_error` event delivering an `Error` instance whose `err.message` contains one of the standard rejection reasons below:
 
-```json
-{
-  "status": "error",
-  "code": "UNAUTHORIZED",
-  "message": "<Error Message>"
-}
+```ts
+socket.on('connect_error', (err) => {
+  console.error(err.message);
+});
 ```
 
 Standard error messages:
@@ -270,11 +268,10 @@ await client.connect();
   ```
 
 ### 3. Internal Metrics Probe
-* **GET** `/health/metrics`
+* **GET** `/health/metrics` (requires `x-admin-key` in `production`)
 * **Response**: `200 OK`
   ```json
   {
-    "status": "ok",
     "timestamp": "2026-11-20T00:00:00.000Z",
     "uptimeSeconds": 3600.5,
     "connections": {

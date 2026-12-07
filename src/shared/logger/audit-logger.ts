@@ -1,4 +1,14 @@
 import { randomBytes } from 'crypto';
+import { config } from '../../config/env';
+
+const LOG_LEVEL_WEIGHT: Record<string, number> = {
+  trace: 10,
+  debug: 20,
+  info: 30,
+  warn: 40,
+  error: 50,
+  fatal: 60,
+};
 
 export interface AuditEventPayload {
   correlationId?: string;
@@ -20,9 +30,15 @@ export class AuditLogger {
   }
 
   /**
-   * Logs a structured audit record.
+   * Logs a structured audit record, respecting LOG_LEVEL and bounding detail payload size.
    */
   public log(event: AuditEventPayload): void {
+    const eventWeight = event.status === 'SUCCESS' ? LOG_LEVEL_WEIGHT.info : LOG_LEVEL_WEIGHT.warn;
+    const configuredWeight = LOG_LEVEL_WEIGHT[config.LOG_LEVEL] ?? LOG_LEVEL_WEIGHT.info;
+    if (eventWeight < configuredWeight) {
+      return;
+    }
+
     const auditRecord = {
       timestamp: new Date().toISOString(),
       correlationId: event.correlationId || this.generateCorrelationId(),
@@ -35,8 +51,8 @@ export class AuditLogger {
       details: event.details || {},
     };
 
-    // Output formatted JSON audit log
-    console.log(`[AUDIT] ${JSON.stringify(auditRecord)}`);
+    const line = `[AUDIT] ${JSON.stringify(auditRecord)}\n`;
+    process.stdout.write(line);
   }
 }
 

@@ -13,8 +13,8 @@ export class FeatureGuardService {
       throw new ForbiddenError('Unauthenticated socket request');
     }
 
-    const app = await applicationService.getAppBySlug(applicationId);
-    if (!app || !app.enabled) {
+    const app = await applicationService.findEnabledAppBySlug(applicationId);
+    if (!app) {
       throw new ForbiddenError(`Application '${applicationId}' is disabled or not found`);
     }
 

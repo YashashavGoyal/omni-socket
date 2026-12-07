@@ -58,9 +58,18 @@ Returns system health, active connections, room count, memory usage, and registe
       "totalRooms": 12,
       "uptimeSeconds": 3600
     },
-    "memory": { "heapUsedMB": 45.2, "heapTotalMB": 64.0, "rssMB": 85.1 },
-    "readiness": { "status": "UP", "database": "healthy", "redis": "disabled" },
-    "applications": [...]
+    "memory": { "heapUsedMb": 45.2, "heapTotalMb": 64.0, "rssMb": 85.1 },
+    "readiness": {
+      "status": "ready",
+      "subsystems": {
+        "socketIO": "healthy",
+        "connectionRegistry": "healthy",
+        "applicationRepository": "healthy",
+        "redis": "disabled"
+      }
+    },
+    "applications": [...],
+    "pagination": { "page": 1, "limit": 50, "total": 3, "totalPages": 1 }
   }
   ```
 

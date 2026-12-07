@@ -53,6 +53,18 @@ export function registerGracefulShutdown(server: FastifyInstance, io: SocketIOSe
       const { redisService } = await import('../../services/redis/redis.service');
       await redisService.closeRedis();
 
+      // 5. Close PostgreSQL connection pool if initialized
+      const { sqlClient } = await import('../../db');
+      if (sqlClient) {
+        await sqlClient.end({ timeout: 5 });
+      }
+
+      // 6. Stop background cleanup timers
+      const { rateLimiterService } = await import('../../middleware/rate-limiter.middleware');
+      rateLimiterService.stopCleanupTimer();
+      const { presenceService } = await import('../../socket/handlers/presence/presence.service');
+      presenceService.stopCleanupTimer();
+
       clearTimeout(forceExitTimer);
 
       auditLogger.log({

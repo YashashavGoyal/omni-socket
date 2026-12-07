@@ -1,3 +1,13 @@
+export const RESPONSE_STATUS = {
+  SUCCESS: 'success',
+  ERROR: 'error',
+  OK: 'ok',
+  READY: 'ready',
+  NOT_READY: 'not_ready',
+} as const;
+
+export type ResponseStatus = (typeof RESPONSE_STATUS)[keyof typeof RESPONSE_STATUS];
+
 export const HTTP_STATUS_CODE = {
   OK: 200,
   CREATED: 201,
@@ -32,6 +42,18 @@ export const ERROR_CODES = {
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+
+export const ERROR_REASONS = {
+  INVALID_PAYLOAD: 'INVALID_PAYLOAD',
+  AUTHENTICATION_FAILED: 'AUTHENTICATION_FAILED',
+  ACCESS_DENIED: 'ACCESS_DENIED',
+  RESOURCE_NOT_FOUND: 'RESOURCE_NOT_FOUND',
+  DUPLICATE_RESOURCE: 'DUPLICATE_RESOURCE',
+  RATE_LIMIT_EXCEEDED: 'RATE_LIMIT_EXCEEDED',
+  INTERNAL_FAILURE: 'INTERNAL_FAILURE',
+} as const;
+
+export type ErrorReason = (typeof ERROR_REASONS)[keyof typeof ERROR_REASONS];
 
 
 export const ERROR_MESSAGES = {
