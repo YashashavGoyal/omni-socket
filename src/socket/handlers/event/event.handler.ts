@@ -29,7 +29,7 @@ export function registerEventHandlers(socket: Socket): void {
     const correlationId = auditLogger.generateCorrelationId();
 
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'events');
 
       const payload = securitySanitizer.sanitize(rawPayload);

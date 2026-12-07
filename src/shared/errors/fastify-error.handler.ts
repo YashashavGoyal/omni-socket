@@ -1,7 +1,7 @@
 import { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from './app-error';
 import { HTTP_STATUS_CODE, ERROR_CODES } from './error.constants';
-import { formatErrorResponse } from './index';
+import { buildErrorEnvelope, formatErrorResponse } from './index';
 
 export function fastifyErrorHandler(
   error: FastifyError | Error,
@@ -15,14 +15,15 @@ export function fastifyErrorHandler(
     return;
   }
 
-  // 2. Fastify Validation Errors (Zod / Schema Validation)
+  // 2. Fastify Validation Errors (Schema Validation)
   if ('validation' in error && Array.isArray((error as any).validation)) {
-    reply.status(HTTP_STATUS_CODE.BAD_REQUEST).send({
-      status: 'error',
-      code: ERROR_CODES.VALIDATION_ERROR,
-      message: 'Request validation failed',
-      details: { errors: (error as any).validation },
-    });
+    const errors = (error as any).validation.map((v: any) => ({
+      field: v.instancePath || v.params?.missingProperty || 'body',
+      message: v.message || 'Validation error',
+    }));
+    reply
+      .status(HTTP_STATUS_CODE.BAD_REQUEST)
+      .send(buildErrorEnvelope(ERROR_CODES.VALIDATION_ERROR, 'Request validation failed', { errors }));
     return;
   }
 

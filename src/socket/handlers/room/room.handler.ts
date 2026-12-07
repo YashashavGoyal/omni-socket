@@ -14,7 +14,7 @@ export function registerRoomHandlers(socket: Socket): void {
     const correlationId = auditLogger.generateCorrelationId();
 
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'rooms');
 
       const payload = securitySanitizer.sanitize(rawPayload);
@@ -71,7 +71,7 @@ export function registerRoomHandlers(socket: Socket): void {
     const correlationId = auditLogger.generateCorrelationId();
 
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'rooms');
 
       const payload = securitySanitizer.sanitize(rawPayload);
@@ -128,7 +128,7 @@ export function registerRoomHandlers(socket: Socket): void {
     const correlationId = auditLogger.generateCorrelationId();
 
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'rooms');
 
       const payload = securitySanitizer.sanitize(rawPayload);

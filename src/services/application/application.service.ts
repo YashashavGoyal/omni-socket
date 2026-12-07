@@ -185,6 +185,25 @@ export class ApplicationService {
     return apps.map((app) => this.sanitize(app));
   }
 
+  public async listAppsPaginated(
+    page: number = 1,
+    limit: number = 50
+  ): Promise<{
+    items: SanitizedApplicationRecord[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    const safePage = Math.max(1, Math.floor(page));
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)));
+    const result = await applicationRepository.listAppsPaginated(safePage, safeLimit);
+    return {
+      ...result,
+      items: result.items.map((app) => this.sanitize(app)),
+    };
+  }
+
   /**
    * Updates an application by its primary UUID id. Supports changing the applicationId slug.
    */

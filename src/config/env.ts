@@ -53,9 +53,6 @@ const envSchema = z.object({
   RATE_LIMIT_APP_WINDOW_MS: z.coerce.number().int().positive().default(10000),
   RATE_LIMIT_APP_MAX: z.coerce.number().int().positive().default(1000),
 
-  // Presence & Heartbeat Defaults
-  HEARTBEAT_INTERVAL_MS: z.coerce.number().int().positive().default(30000),
-
   // Redis Horizontal Scaling Configuration
   REDIS_ENABLED: envBoolean.default(false),
   REDIS_URL: z.string().default(''),

@@ -10,7 +10,7 @@ import { presenceService } from './handlers/presence/presence.service';
 import { connectionRegistry } from './connection/connection-registry';
 import { redisService } from '../services/redis/redis.service';
 
-import { rateLimiterService } from '../middleware';
+import { parseCorsOrigins, rateLimiterService } from '../middleware';
 
 export let io: SocketIOServer;
 
@@ -38,7 +38,7 @@ export function disconnectAppSockets(applicationId: string, reason = 'Applicatio
 export function setupSocketIO(fastifyServer: FastifyInstance): SocketIOServer {
   io = new SocketIOServer(fastifyServer.server, {
     cors: {
-      origin: config.CORS_ORIGIN,
+      origin: parseCorsOrigins(config.CORS_ORIGIN),
       methods: ['GET', 'POST'],
     },
     transports: ['websocket', 'polling'],

@@ -17,27 +17,38 @@ function getAdminHtml(): string {
 }
 
 export function registerAdminRoutes(server: FastifyInstance): void {
-  // 1. Aggregated Admin Stats API
+  // 1. Aggregated Admin Stats API (supports ?page=1&limit=50 pagination)
   server.get(
     '/api/v1/admin/stats',
     { preHandler: [adminAuthMiddleware] },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const apps = await applicationService.listApps();
+      const query = (request.query || {}) as { page?: string; limit?: string };
+      const page = Math.max(1, Number.parseInt(query.page || '1', 10) || 1);
+      const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit || '50', 10) || 50));
+      const [paginatedApps, readiness] = await Promise.all([
+        applicationService.listAppsPaginated(page, limit),
+        healthService.getReadiness(),
+      ]);
       const metrics = healthService.getMetrics();
-      const readiness = await healthService.getReadiness();
 
       return reply.send({
         status: 'success',
         timestamp: new Date().toISOString(),
         summary: {
-          totalApplications: apps.length,
+          totalApplications: paginatedApps.total,
           activeSockets: metrics.connections.activeSockets,
           totalRooms: metrics.rooms.totalRooms,
           uptimeSeconds: metrics.uptimeSeconds,
         },
         memory: metrics.memory,
         readiness,
-        applications: apps,
+        applications: paginatedApps.items,
+        pagination: {
+          page: paginatedApps.page,
+          limit: paginatedApps.limit,
+          total: paginatedApps.total,
+          totalPages: paginatedApps.totalPages,
+        },
       });
     }
   );

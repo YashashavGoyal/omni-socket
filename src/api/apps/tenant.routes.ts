@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { applicationService } from '../../services/application/application.service';
 import { adminAuthMiddleware } from '../../middleware';
-import { ValidationError } from '../../shared/errors';
+import { formatZodIssues, ValidationError } from '../../shared/errors';
 import { disconnectAppSockets } from '../../socket';
 
 const createAppSchema = z.object({
@@ -54,13 +54,23 @@ export function registerTenantRoutes(server: FastifyInstance): void {
   server.register(async function (tenantRoutes) {
     tenantRoutes.addHook('preHandler', adminAuthMiddleware);
 
-    // 1. List all apps
+    // 1. List registered apps (paginated via ?page=1&limit=50)
     tenantRoutes.get('/api/v1/apps', async (request: FastifyRequest, reply: FastifyReply) => {
-      const apps = await applicationService.listApps();
+      const query = (request.query || {}) as { page?: string; limit?: string };
+      const page = Math.max(1, Number.parseInt(query.page || '1', 10) || 1);
+      const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit || '50', 10) || 50));
+      const result = await applicationService.listAppsPaginated(page, limit);
+
       return reply.send({
         status: 'success',
-        count: apps.length,
-        data: apps,
+        count: result.total,
+        data: result.items,
+        pagination: {
+          page: result.page,
+          limit: result.limit,
+          total: result.total,
+          totalPages: result.totalPages,
+        },
       });
     });
 
@@ -79,9 +89,7 @@ export function registerTenantRoutes(server: FastifyInstance): void {
     tenantRoutes.post('/api/v1/apps', async (request: FastifyRequest, reply: FastifyReply) => {
       const parseResult = createAppSchema.safeParse(request.body);
       if (!parseResult.success) {
-        throw new ValidationError('Invalid application registration payload', {
-          issues: parseResult.error.format(),
-        });
+        throw new ValidationError('Invalid application registration payload', formatZodIssues(parseResult.error.issues));
       }
 
       const result = await applicationService.registerApp(parseResult.data);
@@ -101,9 +109,7 @@ export function registerTenantRoutes(server: FastifyInstance): void {
       const { id } = request.params as { id: string };
       const parseResult = updateAppSchema.safeParse(request.body);
       if (!parseResult.success) {
-        throw new ValidationError('Invalid application update payload', {
-          issues: parseResult.error.format(),
-        });
+        throw new ValidationError('Invalid application update payload', formatZodIssues(parseResult.error.issues));
       }
 
       const previousApp = await applicationService.getApp(id);

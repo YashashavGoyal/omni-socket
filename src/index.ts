@@ -9,6 +9,7 @@ import { registerTenantRoutes } from './api/apps';
 import { registerAdminRoutes } from './api/admin';
 import { registerAuthRoutes } from './api/auth';
 import { registerGracefulShutdown } from './shared/lifecycle';
+import { registerHttpSecurityAndCors } from './middleware';
 
 const server = Fastify({
   logger: config.NODE_ENV === 'development'
@@ -27,8 +28,9 @@ const server = Fastify({
     },
 });
 
-// Attach central Fastify error handler middleware
+// Attach central Fastify error handler and HTTP security/CORS hooks
 server.setErrorHandler(fastifyErrorHandler);
+registerHttpSecurityAndCors(server);
 
 const start = async () => {
   try {

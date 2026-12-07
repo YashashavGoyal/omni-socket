@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { tokenService } from '../../services/auth/token.service';
 import { securitySanitizer, tenantAuthMiddleware } from '../../middleware';
-import { ValidationError } from '../../shared/errors';
+import { formatZodIssues, ValidationError } from '../../shared/errors';
 
 const MAX_METADATA_BYTES = 8192;
 
@@ -38,8 +38,10 @@ export function registerAuthRoutes(server: FastifyInstance): void {
     async (request: FastifyRequest, reply: FastifyReply) => {
       const parseResult = mintTokenBodySchema.safeParse(request.body);
       if (!parseResult.success) {
+        const formatted = formatZodIssues(parseResult.error.issues);
         throw new ValidationError(
-          parseResult.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ')
+          formatted.errors.map((i) => `${i.field}: ${i.message}`).join(', '),
+          formatted
         );
       }
 

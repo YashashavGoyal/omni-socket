@@ -268,11 +268,10 @@ await client.connect();
   ```
 
 ### 3. Internal Metrics Probe
-* **GET** `/health/metrics`
+* **GET** `/health/metrics` (requires `x-admin-key` in `production`)
 * **Response**: `200 OK`
   ```json
   {
-    "status": "ok",
     "timestamp": "2026-11-20T00:00:00.000Z",
     "uptimeSeconds": 3600.5,
     "connections": {

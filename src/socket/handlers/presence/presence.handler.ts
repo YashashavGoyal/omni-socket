@@ -18,7 +18,7 @@ export function registerPresenceHandlers(socket: Socket): void {
   // Handle manual status update (e.g. user toggles to 'busy' or 'away')
   socket.on('presence:update', async (rawPayload: PresenceUpdatePayload, ack?: AckCallback) => {
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'presence');
 
       const payload = securitySanitizer.sanitize(rawPayload);
@@ -45,7 +45,7 @@ export function registerPresenceHandlers(socket: Socket): void {
     const maybeAck = args[args.length - 1];
     const ack = typeof maybeAck === 'function' ? (maybeAck as AckCallback) : undefined;
     try {
-      rateLimiterService.assertDualTierRateLimit(socket);
+      await rateLimiterService.assertDualTierRateLimitAsync(socket);
       await featureGuardService.assertFeature(socket, 'presence');
 
       const updatedPresence = presenceService.recordHeartbeat(socket);

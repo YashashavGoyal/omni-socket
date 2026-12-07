@@ -9,6 +9,7 @@ describe('Graceful Shutdown Subsystem', () => {
   let server: ReturnType<typeof Fastify>;
   let socket: ClientSocketType;
   let primaryId: string;
+  const originalProcessExit = process.exit;
   const PORT = 4035;
 
   beforeAll(async () => {
@@ -35,6 +36,7 @@ describe('Graceful Shutdown Subsystem', () => {
   }, 30000);
 
   afterAll(async () => {
+    process.exit = originalProcessExit;
     if (primaryId) {
       await applicationService.deleteApp(primaryId);
     }

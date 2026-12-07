@@ -1,8 +1,8 @@
 import crypto from 'crypto';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { db } from '../../../db';
 import { applications } from '../../../db/schema';
-import { ApplicationRecord, IApplicationRepository } from '../IApplication';
+import { ApplicationRecord, IApplicationRepository, PaginatedAppsResult } from '../IApplication';
 import { ConflictError, InternalServerError, ERROR_MESSAGES } from '../../../shared/errors';
 
 export class DrizzleApplicationRepository implements IApplicationRepository {
@@ -111,6 +111,38 @@ export class DrizzleApplicationRepository implements IApplicationRepository {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
+  }
+
+  public async listAppsPaginated(page: number, limit: number): Promise<PaginatedAppsResult> {
+    if (!db) {
+      return { items: [], total: 0, page, limit, totalPages: 1 };
+    }
+
+    const offset = (page - 1) * limit;
+    const [countRows, rows] = await Promise.all([
+      db.select({ total: count() }).from(applications),
+      db.select().from(applications).limit(limit).offset(offset),
+    ]);
+
+    const total = Number(countRows[0]?.total ?? 0);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        applicationId: row.applicationId,
+        name: row.name,
+        apiKeyHash: row.apiKeyHash,
+        enabled: row.enabled,
+        features: row.features,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      })),
+      total,
+      page,
+      limit,
+      totalPages,
+    };
   }
 
   public async updateApp(

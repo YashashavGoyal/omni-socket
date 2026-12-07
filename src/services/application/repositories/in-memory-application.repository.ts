@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { cryptoService } from '../../../shared/crypto/crypto.service';
-import { ApplicationRecord, IApplicationRepository } from '../IApplication';
+import { ApplicationRecord, IApplicationRepository, PaginatedAppsResult } from '../IApplication';
 
 export class InMemoryApplicationRepository implements IApplicationRepository {
   private appsById = new Map<string, ApplicationRecord>();
@@ -68,6 +68,20 @@ export class InMemoryApplicationRepository implements IApplicationRepository {
 
   public async listApps(): Promise<ApplicationRecord[]> {
     return Array.from(this.appsById.values());
+  }
+
+  public async listAppsPaginated(page: number, limit: number): Promise<PaginatedAppsResult> {
+    const all = Array.from(this.appsById.values());
+    const total = all.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const offset = (page - 1) * limit;
+    return {
+      items: all.slice(offset, offset + limit),
+      total,
+      page,
+      limit,
+      totalPages,
+    };
   }
 
   public async updateApp(

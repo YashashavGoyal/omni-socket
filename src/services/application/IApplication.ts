@@ -16,11 +16,20 @@ export interface ApplicationRecord {
   updatedAt: Date;
 }
 
+export interface PaginatedAppsResult {
+  items: ApplicationRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export interface IApplicationRepository {
   findById(id: string): Promise<ApplicationRecord | null>;
   findByApplicationId(applicationId: string): Promise<ApplicationRecord | null>;
   createApp(app: Omit<ApplicationRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<ApplicationRecord>;
   listApps(): Promise<ApplicationRecord[]>;
+  listAppsPaginated(page: number, limit: number): Promise<PaginatedAppsResult>;
   updateApp(
     id: string,
     updates: Partial<Omit<ApplicationRecord, 'id' | 'createdAt' | 'updatedAt'>>
