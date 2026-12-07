@@ -105,9 +105,10 @@ async function runLoadSimulation() {
 
   // 6. Memory Post-Stress Stats
   const finalMemoryMb = process.memoryUsage().heapUsed / 1024 / 1024;
-  const memoryDeltaMb = (finalMemoryMb - initialMemoryMb).toFixed(2);
+  const rawDelta = finalMemoryMb - initialMemoryMb;
+  const memoryDeltaLabel = `${rawDelta >= 0 ? '+' : ''}${rawDelta.toFixed(2)}`;
 
-  console.log(`📊 Post-Stress Heap Usage: ${finalMemoryMb.toFixed(2)} MB (Delta: +${memoryDeltaMb} MB)\n`);
+  console.log(`📊 Post-Stress Heap Usage: ${finalMemoryMb.toFixed(2)} MB (Delta: ${memoryDeltaLabel} MB)\n`);
 
   // 7. Cleanup & Teardown
   console.log('🧹 Cleaning up connections and closing server...');
